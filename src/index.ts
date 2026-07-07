@@ -4,6 +4,7 @@ import { sendDiscordWebhook } from "./discord";
 import { formatComponentUpdate } from "./formatters/component";
 import { formatIncident } from "./formatters/incident";
 import { handleOci } from "./oci";
+import { pollOciCost } from "./polling/oci-cost";
 import { pollOciEgress } from "./polling/oci-usage";
 import { pollTarget } from "./polling/status-poller";
 import { checkHeartbeats, checkR2Freshness, recordHeartbeat } from "./hb";
@@ -62,7 +63,8 @@ async function handleStatuspage(request: Request, env: Env): Promise<Response> {
 export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     if (controller.cron === EGRESS_CRON) {
-      ctx.waitUntil(pollOciEgress(env));
+      // Daily 12:00 UTC: OCI Usage API polls — egress volume (Always Free 10TB) + PAYG cost (queryType=COST → Discord).
+      ctx.waitUntil(Promise.allSettled([pollOciEgress(env), pollOciCost(env)]));
       return;
     }
     if (controller.cron === HEARTBEAT_CRON) {
