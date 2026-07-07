@@ -131,6 +131,32 @@ export interface Env {
   OCI_KEY_FINGERPRINT: string;
   OCI_PRIVATE_KEY_PEM: string;
   OCI_REGION: string;
+  // Backup dead-man-switch: heartbeat ingest secret + R2 buckets for out-of-band freshness
+  HEARTBEAT_SECRET: string;
+  R2_A1: R2Bucket;
+  R2_ROUTER: R2Bucket;
+}
+
+// ----- Backup dead-man-switch -----
+
+export interface HeartbeatState {
+  last: number; // epoch ms of the last ping
+  status: "ok" | "fail";
+}
+
+export type R2Binding = "R2_A1" | "R2_ROUTER";
+
+export interface HeartbeatCheck {
+  name: string; // id used in the ping path and KV key (hb:<name>)
+  label: string; // human label in alerts
+  maxAgeHours: number; // silence threshold before alerting
+}
+
+export interface R2FreshnessTarget {
+  name: string; // bucket label in alerts
+  binding: R2Binding; // Env R2 binding to list
+  keyRe: RegExp; // only well-formed backup object keys count
+  maxAgeHours: number; // staleness threshold (uses R2 upload time)
 }
 
 // ----- OCI Notifications -----
