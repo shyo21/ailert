@@ -16,14 +16,26 @@ export async function recordHeartbeat(env: Env, check: string, fail: boolean): P
   return new Response("OK", { status: 200 });
 }
 
-async function alert(env: Env, title: string, description: string, color: number): Promise<void> {
-  const r = await sendDiscordWebhook(env.DISCORD_WEBHOOK_OCI, {
-    username: "Backup Watch",
-    embeds: [
-      { title, description, color, timestamp: new Date().toISOString(), footer: { text: "ailert · dead-man-switch" } },
-    ],
-  });
-  if (!r.ok) console.error(`Backup-watch Discord send failed: ${r.status} ${r.statusText}`);
+// Returns true ONLY if the alert was actually delivered. Callers persist the dedup flag only on
+// true, so a transient 429/5xx/network error just defers the alert to the next cron tick instead of
+// silently swallowing it — a dead-man-switch must never drop its one job.
+async function alert(env: Env, title: string, description: string, color: number): Promise<boolean> {
+  try {
+    const r = await sendDiscordWebhook(env.DISCORD_WEBHOOK_OCI, {
+      username: "Backup Watch",
+      embeds: [
+        { title, description, color, timestamp: new Date().toISOString(), footer: { text: "ailert · dead-man-switch" } },
+      ],
+    });
+    if (!r.ok) {
+      console.error(`Backup-watch Discord send failed: ${r.status} ${r.statusText}`);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error("Backup-watch Discord send threw:", e);
+    return false;
+  }
 }
 
 /**
@@ -40,30 +52,43 @@ export async function checkHeartbeats(env: Env): Promise<void> {
       console.log(`heartbeat ${c.name}: no state yet (skipping)`);
       continue;
     }
-    const state = JSON.parse(raw) as HeartbeatState;
-    const ageH = (now - state.last) / HOUR_MS;
-    const bad = state.status === "fail" || ageH > c.maxAgeHours;
+    // Validate defensively — a corrupt/wrong-shape value is treated as bad (fail toward alerting),
+    // never as silently healthy, and never throws out of the loop.
+    let state: HeartbeatState | null = null;
+    try {
+      const parsed = JSON.parse(raw) as HeartbeatState;
+      if (typeof parsed.last === "number" && (parsed.status === "ok" || parsed.status === "fail")) state = parsed;
+    } catch {
+      /* corrupt value — state stays null and is treated as bad below */
+    }
+
+    const ageH = state ? (now - state.last) / HOUR_MS : Infinity;
+    const bad = state === null || state.status === "fail" || ageH > c.maxAgeHours;
     const reason =
-      state.status === "fail"
-        ? "마지막 실행이 FAIL 보고"
-        : `${ageH.toFixed(1)}h 동안 성공 신호 없음 (> ${c.maxAgeHours}h)`;
+      state === null
+        ? "KV 상태 손상/파싱 불가"
+        : state.status === "fail"
+          ? "마지막 실행이 FAIL 보고"
+          : `${ageH.toFixed(1)}h 동안 성공 신호 없음 (> ${c.maxAgeHours}h)`;
 
     const alertedKey = HB_PREFIX + c.name + ALERTED;
     const alerted = (await env.STATUS_STORE.get(alertedKey)) === "1";
 
-    console.log(`heartbeat ${c.name}: age=${ageH.toFixed(1)}h status=${state.status} bad=${bad} alerted=${alerted}`);
+    console.log(
+      `heartbeat ${c.name}: age=${state ? ageH.toFixed(1) : "-"}h status=${state?.status ?? "corrupt"} bad=${bad} alerted=${alerted}`,
+    );
 
+    // Persist the dedup flag ONLY when the alert actually delivered (see alert()); a failed send
+    // leaves the flag untouched so the next */15 tick retries.
     if (bad && !alerted) {
-      await alert(
-        env,
-        `🔴 백업 무음/실패: ${c.label}`,
-        `\`${c.name}\` — ${reason}.\n마지막 신호: ${new Date(state.last).toISOString()}`,
-        COLORS.critical,
-      );
-      await env.STATUS_STORE.put(alertedKey, "1");
+      const last = state ? `\n마지막 신호: ${new Date(state.last).toISOString()}` : "";
+      if (await alert(env, `🔴 백업 무음/실패: ${c.label}`, `\`${c.name}\` — ${reason}.${last}`, COLORS.critical)) {
+        await env.STATUS_STORE.put(alertedKey, "1");
+      }
     } else if (!bad && alerted) {
-      await alert(env, `✅ 백업 복구: ${c.label}`, `\`${c.name}\` — 정상 신호 복귀 (${ageH.toFixed(1)}h 전).`, COLORS.resolved);
-      await env.STATUS_STORE.delete(alertedKey);
+      if (await alert(env, `✅ 백업 복구: ${c.label}`, `\`${c.name}\` — 정상 신호 복귀 (${ageH.toFixed(1)}h 전).`, COLORS.resolved)) {
+        await env.STATUS_STORE.delete(alertedKey);
+      }
     }
   }
 }
@@ -107,11 +132,13 @@ export async function checkR2Freshness(env: Env): Promise<void> {
     console.log(`r2fresh ${t.name}: count=${count} ageH=${count > 0 ? ageH.toFixed(1) : "-"} bad=${bad} alerted=${alerted}`);
 
     if (bad && !alerted) {
-      await alert(env, `🔴 R2 백업 stale: ${t.name}`, `out-of-band 검사 — ${reason}.`, COLORS.critical);
-      await env.STATUS_STORE.put(alertedKey, "1");
+      if (await alert(env, `🔴 R2 백업 stale: ${t.name}`, `out-of-band 검사 — ${reason}.`, COLORS.critical)) {
+        await env.STATUS_STORE.put(alertedKey, "1");
+      }
     } else if (!bad && alerted) {
-      await alert(env, `✅ R2 백업 정상: ${t.name}`, `최신 객체 신선 (${ageH.toFixed(1)}h 전).`, COLORS.resolved);
-      await env.STATUS_STORE.delete(alertedKey);
+      if (await alert(env, `✅ R2 백업 정상: ${t.name}`, `최신 객체 신선 (${ageH.toFixed(1)}h 전).`, COLORS.resolved)) {
+        await env.STATUS_STORE.delete(alertedKey);
+      }
     }
   }
 }
