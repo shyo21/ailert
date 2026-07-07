@@ -1,4 +1,11 @@
-import type { ComponentStatus, IncidentImpact, IncidentStatus, ServiceConfig } from "./types";
+import type {
+  ComponentStatus,
+  HeartbeatCheck,
+  IncidentImpact,
+  IncidentStatus,
+  R2FreshnessTarget,
+  ServiceConfig,
+} from "./types";
 
 export const PAGE_CONFIG: Record<string, ServiceConfig> = {
   "tymt9n04zgry": {
@@ -20,6 +27,23 @@ export const POLLING_TARGETS = [
     apiUrl: "https://status.openai.com/api/v2/incidents.json",
     envKey: "DISCORD_WEBHOOK_OPENAI" as const,
     kvPrefix: "openai",
+  },
+];
+
+// Backup dead-man-switch. Both jobs run daily (~03:00/03:30 UTC), so a fresh signal is <24h old;
+// 26h gives grace before flagging silence/staleness.
+export const HEARTBEAT_CHECKS: HeartbeatCheck[] = [
+  { name: "a1-backup", label: "a1 host backup", maxAgeHours: 26 },
+  { name: "router-pickup", label: "router config backup", maxAgeHours: 26 },
+];
+
+export const R2_FRESHNESS_TARGETS: R2FreshnessTarget[] = [
+  { name: "a1-backup-homelab", binding: "R2_A1", keyRe: /^a1-\d{8}-\d{6}\.tar\.zst\.age$/, maxAgeHours: 26 },
+  {
+    name: "router-config-backup-homelab",
+    binding: "R2_ROUTER",
+    keyRe: /^router-\d{8}-\d{6}\.tar\.zst\.age$/,
+    maxAgeHours: 26,
   },
 ];
 

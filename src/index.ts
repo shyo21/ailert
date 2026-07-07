@@ -6,9 +6,11 @@ import { formatIncident } from "./formatters/incident";
 import { handleOci } from "./oci";
 import { pollOciEgress } from "./polling/oci-usage";
 import { pollTarget } from "./polling/status-poller";
+import { checkHeartbeats, checkR2Freshness, recordHeartbeat } from "./hb";
 import type { Env, StatuspageWebhookPayload, WebhookEnvKey } from "./types";
 
 const EGRESS_CRON = "0 12 * * *";
+const HEARTBEAT_CRON = "*/15 * * * *";
 
 async function handleStatuspage(request: Request, env: Env): Promise<Response> {
   let payload: StatuspageWebhookPayload;
@@ -63,6 +65,10 @@ export default {
       ctx.waitUntil(pollOciEgress(env));
       return;
     }
+    if (controller.cron === HEARTBEAT_CRON) {
+      ctx.waitUntil(Promise.allSettled([checkHeartbeats(env), checkR2Freshness(env)]));
+      return;
+    }
     // Default: STATUSPAGE_POLL_CRON ("*/2 * * * *") — Statuspage polling.
     const tasks = POLLING_TARGETS.map((target) => pollTarget(target, env));
     ctx.waitUntil(Promise.allSettled(tasks));
@@ -86,6 +92,15 @@ export default {
     const ociMatch = path.match(/^\/oci\/([^/]+)$/);
     if (ociMatch) {
       return handleOci(request, env, ociMatch[1]);
+    }
+
+    // Backup heartbeat ingest: POST /hb/<HEARTBEAT_SECRET>/<check>[/fail]
+    const hbMatch = path.match(/^\/hb\/([^/]+)\/([^/]+)(?:\/(fail))?$/);
+    if (hbMatch) {
+      if (!(await verifyToken(hbMatch[1], env.HEARTBEAT_SECRET))) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      return recordHeartbeat(env, hbMatch[2], hbMatch[3] === "fail");
     }
 
     return new Response("Not Found", { status: 404 });

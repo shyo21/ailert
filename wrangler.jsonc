@@ -14,13 +14,24 @@
 	"triggers": {
 		"crons": [
 			"*/2 * * * *",
-			"0 12 * * *"
+			"0 12 * * *",
+			"*/15 * * * *"
 		]
 	},
 	"kv_namespaces": [
 		{
 			"binding": "STATUS_STORE",
 			"id": "1a75df77ce4f44c081d20d831f238003"
+		}
+	],
+	"r2_buckets": [
+		{
+			"binding": "R2_A1",
+			"bucket_name": "a1-backup-homelab"
+		},
+		{
+			"binding": "R2_ROUTER",
+			"bucket_name": "router-config-backup-homelab"
 		}
 	]
 }
