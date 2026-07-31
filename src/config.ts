@@ -35,6 +35,10 @@ export const POLLING_TARGETS = [
 export const HEARTBEAT_CHECKS: HeartbeatCheck[] = [
   { name: "a1-backup", label: "a1 host backup", maxAgeHours: 26 },
   { name: "router-pickup", label: "router config backup", maxAgeHours: 26 },
+  // Daily host check on a1, 09:00 KST (00:00 UTC). Unlike the backup jobs this one
+  // also pings `fail` when the check itself finds something wrong, so an alert here
+  // means either the job stopped running or it found a problem worth looking at.
+  { name: "a1-daily", label: "a1 daily check", maxAgeHours: 26 },
 ];
 
 export const R2_FRESHNESS_TARGETS: R2FreshnessTarget[] = [
