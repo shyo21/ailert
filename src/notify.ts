@@ -17,10 +17,12 @@ const LEVELS = {
   critical: { color: COLORS.critical, emoji: "\u{1F534}" },
 } as const satisfies Record<NotifyLevel, { color: number; emoji: string }>;
 
-// Discord caps embeds at title 256 / description 4096. Stay under with room for our own framing.
+// Discord caps embeds at title 256 / description 4096, and description holds summary + details.
+// Details gets the rest of that budget with headroom: a report split one-fact-per-line for
+// phone reading runs longer than the same content as prose, and truncating it defeats the point.
 const MAX_TITLE = 200;
 const MAX_SUMMARY = 400;
-const MAX_DETAILS = 1500;
+const MAX_DETAILS = 3000;
 
 /** Truncate visibly. A silently shortened message reads as a complete one. */
 function clip(s: string, max: number, tail: (dropped: number) => string): string {
