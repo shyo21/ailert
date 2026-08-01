@@ -17,16 +17,47 @@ const LEVELS = {
   critical: { color: COLORS.critical, emoji: "\u{1F534}" },
 } as const satisfies Record<NotifyLevel, { color: number; emoji: string }>;
 
-// Discord caps embeds at title 256 / description 4096, and description holds summary + details.
-// Details gets the rest of that budget with headroom: a report split one-fact-per-line for
-// phone reading runs longer than the same content as prose, and truncating it defeats the point.
+// Discord caps a single embed description at 4096 and the sum of all embeds in one message at
+// 6000. A report written one-fact-per-line for phone reading outgrows a single embed, so long
+// bodies spill into continuation embeds instead of being cut. Accuracy outranks brevity here:
+// dropping a source IP or a count to fit is worse than a longer message.
 const MAX_TITLE = 200;
 const MAX_SUMMARY = 400;
-const MAX_DETAILS = 3000;
+const PER_EMBED = 3800;
+const TOTAL_BUDGET = 5400; // leaves room for title and footer inside Discord's 6000
 
 /** Truncate visibly. A silently shortened message reads as a complete one. */
 function clip(s: string, max: number, tail: (dropped: number) => string): string {
   return s.length <= max ? s : s.slice(0, max) + tail(s.length - max);
+}
+
+/**
+ * Split on line boundaries so a bullet never breaks mid-sentence across embeds. A single line
+ * longer than one embed still has to go somewhere, so that one is hard-split rather than dropped.
+ */
+function splitOnLines(s: string, per: number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const line of s.split("\n")) {
+    let rest = line;
+    while (rest.length > per) {
+      if (cur) {
+        out.push(cur);
+        cur = "";
+      }
+      out.push(rest.slice(0, per));
+      rest = rest.slice(per);
+    }
+    const joined = cur ? `${cur}\n${rest}` : rest;
+    if (joined.length > per) {
+      out.push(cur);
+      cur = rest;
+    } else {
+      cur = joined;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
 }
 
 function bad(reason: string): Response {
@@ -53,22 +84,34 @@ export async function handleNotify(request: Request, env: Env): Promise<Response
   if (details !== undefined && typeof details !== "string") return bad("`details` must be a string when present");
 
   const { color, emoji } = LEVELS[level as NotifyLevel];
-  const body = clip(summary.trim(), MAX_SUMMARY, () => " …");
-  const extra = details?.trim()
-    ? `\n\n${clip(details.trim(), MAX_DETAILS, (n) => `\n…(${n}자 생략)`)}`
-    : "";
+  const head = clip(summary.trim(), MAX_SUMMARY, () => " …");
+  const rest = details?.trim() ? `\n\n${details.trim()}` : "";
 
+  // Spill past one embed rather than cut. Only the overall Discord ceiling truncates, and when
+  // it does the message says how much was dropped.
+  const chunks: string[] = [];
+  let used = 0;
+  let dropped = 0;
+  for (const chunk of splitOnLines(head + rest, PER_EMBED)) {
+    if (used + chunk.length <= TOTAL_BUDGET) {
+      chunks.push(chunk);
+      used += chunk.length;
+    } else {
+      dropped += chunk.length;
+    }
+  }
+  if (dropped > 0) chunks[chunks.length - 1] += `\n…(${dropped}자 생략)`;
+
+  const last = chunks.length - 1;
   const result = await sendDiscordWebhook(env.DISCORD_WEBHOOK_OCI, {
     username: "Homelab",
-    embeds: [
-      {
-        title: `${emoji} ${clip(title.trim(), MAX_TITLE, () => "…")}`,
-        description: body + extra,
-        color,
-        timestamp: new Date().toISOString(),
-        footer: { text: `ailert · ${source.trim()}` },
-      },
-    ],
+    embeds: chunks.map((description, i) => ({
+      // Title on the first only, footer and timestamp on the last: one message, not N alerts.
+      ...(i === 0 ? { title: `${emoji} ${clip(title.trim(), MAX_TITLE, () => "…")}` } : {}),
+      description,
+      color,
+      ...(i === last ? { timestamp: new Date().toISOString(), footer: { text: `ailert · ${source.trim()}` } } : {}),
+    })),
   });
 
   if (!result.ok) {
