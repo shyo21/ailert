@@ -8,6 +8,7 @@ import { pollOciCost } from "./polling/oci-cost";
 import { pollOciEgress } from "./polling/oci-usage";
 import { pollTarget } from "./polling/status-poller";
 import { checkHeartbeats, checkR2Freshness, recordHeartbeat } from "./hb";
+import { handleNotify } from "./notify";
 import type { Env, StatuspageWebhookPayload, WebhookEnvKey } from "./types";
 
 const EGRESS_CRON = "0 12 * * *";
@@ -103,6 +104,16 @@ export default {
         return new Response("Unauthorized", { status: 401 });
       }
       return recordHeartbeat(env, hbMatch[2], hbMatch[3] === "fail");
+    }
+
+    // Generic push notification: POST /notify/<HEARTBEAT_SECRET> with a JSON body.
+    // Shares the heartbeat secret — same trust boundary (homelab jobs reporting in).
+    const notifyMatch = path.match(/^\/notify\/([^/]+)$/);
+    if (notifyMatch) {
+      if (!(await verifyToken(notifyMatch[1], env.HEARTBEAT_SECRET))) {
+        return new Response("Unauthorized", { status: 401 });
+      }
+      return handleNotify(request, env);
     }
 
     return new Response("Not Found", { status: 404 });

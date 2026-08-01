@@ -159,6 +159,18 @@ export interface R2FreshnessTarget {
   maxAgeHours: number; // staleness threshold (uses R2 upload time)
 }
 
+// ----- Generic push notification (POST /notify/<HEARTBEAT_SECRET>) -----
+
+export type NotifyLevel = "ok" | "warn" | "critical";
+
+export interface NotifyPayload {
+  source: string; // job id, shown in the embed footer
+  level: NotifyLevel; // drives colour and emoji
+  title: string;
+  summary: string; // the one line worth reading
+  details?: string; // optional body, e.g. the items needing action
+}
+
 // ----- OCI Notifications -----
 
 export type OciSeverity = "CRITICAL" | "ERROR" | "WARNING" | "INFO";

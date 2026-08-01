@@ -35,9 +35,10 @@ export const POLLING_TARGETS = [
 export const HEARTBEAT_CHECKS: HeartbeatCheck[] = [
   { name: "a1-backup", label: "a1 host backup", maxAgeHours: 26 },
   { name: "router-pickup", label: "router config backup", maxAgeHours: 26 },
-  // Daily host check on a1, 09:00 KST (00:00 UTC). Unlike the backup jobs this one
-  // also pings `fail` when the check itself finds something wrong, so an alert here
-  // means either the job stopped running or it found a problem worth looking at.
+  // Daily host check on a1, 09:00 KST (00:00 UTC). Pure liveness: it pings `ok` whatever the
+  // check concludes, because the findings ride the /notify route as a daily digest instead.
+  // An alert here therefore means the job stopped running, not that the host is unhealthy.
+  // The `fail` ping is still wired to the unit's OnFailure=, so a crash mid-run does alert.
   { name: "a1-daily", label: "a1 daily check", maxAgeHours: 26 },
 ];
 
