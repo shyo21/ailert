@@ -86,7 +86,7 @@ export type IncidentStatus =
 export type IncidentImpact = "none" | "minor" | "major" | "critical";
 
 export interface DiscordEmbed {
-  title: string;
+  title?: string; // omitted on continuation embeds of a long message
   description: string;
   color: number;
   url?: string;
