@@ -3,3 +3,6 @@ dist/
 .wrangler/
 .dev.vars
 docs/
+
+# Claude Code 세션이 겹칠 때 파는 워크트리. 본체 커밋에 섞이면 안 된다.
+.claude/worktrees/
