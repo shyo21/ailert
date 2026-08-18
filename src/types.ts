@@ -104,9 +104,33 @@ export interface DiscordEmbedField {
   inline?: boolean;
 }
 
+/**
+ * A link button (type 2, style 5). Only this kind is available to us: this Worker posts through a
+ * plain channel webhook, and Discord lets a non-application-owned webhook carry components only
+ * when they need no interaction handler. A link button sends nothing back when clicked, so it
+ * qualifies; a custom_id button would be stripped.
+ */
+export interface DiscordLinkButton {
+  type: 2;
+  style: 5;
+  label: string; // Discord caps this at 80 characters
+  url: string;
+}
+
+export interface DiscordActionRow {
+  type: 1;
+  components: DiscordLinkButton[]; // at most 5 per row
+}
+
 export interface DiscordWebhookBody {
   username: string;
   embeds: DiscordEmbed[];
+  components?: DiscordActionRow[];
+}
+
+/** The parts of the created message we read back to confirm what Discord actually kept. */
+export interface DiscordMessageEcho {
+  components?: unknown[];
 }
 
 export interface ServiceConfig {
@@ -163,12 +187,19 @@ export interface R2FreshnessTarget {
 
 export type NotifyLevel = "ok" | "warn" | "critical";
 
+/** One link button the sender wants under the message, e.g. `{label: "2026-08-18 Report", url}`. */
+export interface NotifyLink {
+  label: string;
+  url: string;
+}
+
 export interface NotifyPayload {
   source: string; // job id, shown in the embed footer
   level: NotifyLevel; // drives colour and emoji
   title: string;
   summary: string; // the one line worth reading
   details?: string; // optional body, e.g. the items needing action
+  links?: NotifyLink[]; // optional link buttons, rendered as one row under the message
 }
 
 // ----- OCI Notifications -----
