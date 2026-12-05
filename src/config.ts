@@ -34,7 +34,10 @@ export const POLLING_TARGETS = [
 // 26h gives grace before flagging silence/staleness.
 export const HEARTBEAT_CHECKS: HeartbeatCheck[] = [
   { name: "a1-backup", label: "a1 host backup", maxAgeHours: 26 },
-  { name: "router-pickup", label: "router config backup", maxAgeHours: 26 },
+  // One check per router: a1's pickup pings router-pickup-<name> for each, so one router's success
+  // never hides the other's silence.
+  { name: "router-pickup-home", label: "home router config backup", maxAgeHours: 26 },
+  { name: "router-pickup-sejong", label: "sejong router config backup", maxAgeHours: 26 },
   // Daily host check on a1, 09:00 KST (00:00 UTC). Pure liveness: it pings `ok` whatever the
   // check concludes, because the findings ride the /notify route as a daily digest instead.
   // An alert here therefore means the job stopped running, not that the host is unhealthy.
@@ -44,10 +47,17 @@ export const HEARTBEAT_CHECKS: HeartbeatCheck[] = [
 
 export const R2_FRESHNESS_TARGETS: R2FreshnessTarget[] = [
   { name: "a1-backup-homelab", binding: "R2_A1", keyRe: /^a1-\d{8}-\d{6}\.tar\.zst\.age$/, maxAgeHours: 26 },
+  // Both routers share one bucket, each under its own prefix; a target only counts its own prefix.
   {
-    name: "router-config-backup-homelab",
+    name: "router-config-backup-homelab/home",
     binding: "R2_ROUTER",
-    keyRe: /^router-\d{8}-\d{6}\.tar\.zst\.age$/,
+    keyRe: /^home\/router-\d{8}-\d{6}\.tar\.zst\.age$/,
+    maxAgeHours: 26,
+  },
+  {
+    name: "router-config-backup-homelab/sejong",
+    binding: "R2_ROUTER",
+    keyRe: /^sejong\/router-\d{8}-\d{6}\.tar\.zst\.age$/,
     maxAgeHours: 26,
   },
 ];
